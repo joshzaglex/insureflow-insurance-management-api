@@ -1,16 +1,18 @@
 package com.joshua.insureflow.customer;
 
+import com.joshua.insureflow.PageResponse;
 import com.joshua.insureflow.customer.dto.CustomerRequest;
 import com.joshua.insureflow.customer.dto.CustomerResponse;
 import com.joshua.insureflow.exception.BusinessRuleException;
 import com.joshua.insureflow.exception.DuplicateResourceException;
 import com.joshua.insureflow.exception.ResourceNotFoundException;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.Period;
-import java.util.List;
+
 import java.util.Locale;
 
 @Service
@@ -57,10 +59,9 @@ public class CustomerService {
     }
 
     @Transactional(readOnly = true)
-    public List<CustomerResponse> getAllCustomers() {
-        return customerRepository.findAll().stream()
-                .map(this::toResponse)
-                .toList();
+    public PageResponse<CustomerResponse> getAllCustomers(Pageable pageable) {
+        return PageResponse.from(
+                customerRepository.findAll(pageable).map(this::toResponse));
     }
 
     private CustomerResponse toResponse(Customer customer) {

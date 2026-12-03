@@ -1,11 +1,13 @@
 package com.joshua.insureflow.policy;
 
+import com.joshua.insureflow.PageResponse;
 import com.joshua.insureflow.customer.Customer;
 import com.joshua.insureflow.customer.CustomerRepository;
 import com.joshua.insureflow.exception.BusinessRuleException;
 import com.joshua.insureflow.exception.ResourceNotFoundException;
 import com.joshua.insureflow.policy.dto.PolicyRequest;
 import com.joshua.insureflow.policy.dto.PolicyResponse;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -97,20 +99,20 @@ public class PolicyService {
         }
 
         @Transactional(readOnly = true)
-       public List<PolicyResponse> getPoliciesByCustomer(Long customerId) {
+       public PageResponse<PolicyResponse> getPoliciesByCustomer(Long customerId, Pageable pageable) {
             if (!customerRepository.existsById(customerId)) {
                 throw new ResourceNotFoundException("Customer not found: " + customerId);
             }
-            return policyRepository.findByCustomerId(customerId).stream()
-                    .map(PolicyResponse::fromEntity)
-                    .toList();
+            return PageResponse.from(
+                    policyRepository.findByCustomerId(customerId, pageable)
+                            .map(PolicyResponse::fromEntity));
         }
 
     @Transactional(readOnly = true)
-    public List<PolicyResponse> getAllPolicies() {
-        return policyRepository.findAll().stream()
-                .map(PolicyResponse::fromEntity)
-                .toList();
+    public PageResponse<PolicyResponse> getAllPolicies(Pageable pageable) {
+        return PageResponse.from(
+                policyRepository.findAll(pageable)
+                        .map(PolicyResponse::fromEntity));
     }
 
     public int expireOverduePolicies() {

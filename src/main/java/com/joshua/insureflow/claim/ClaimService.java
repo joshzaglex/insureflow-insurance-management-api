@@ -1,5 +1,6 @@
 package com.joshua.insureflow.claim;
 
+import com.joshua.insureflow.PageResponse;
 import com.joshua.insureflow.claim.dto.ClaimResponse;
 import com.joshua.insureflow.claim.dto.CreateClaimRequest;
 import com.joshua.insureflow.claim.dto.RejectClaimRequest;
@@ -8,12 +9,14 @@ import com.joshua.insureflow.exception.ResourceNotFoundException;
 import com.joshua.insureflow.policy.Policy;
 import com.joshua.insureflow.policy.PolicyRepository;
 import com.joshua.insureflow.policy.PolicyStatus;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.List;
+
 import java.util.function.Consumer;
 
 @Service
@@ -82,15 +85,13 @@ public class ClaimService {
 
 
     @Transactional(readOnly = true)
-    public List<ClaimResponse> getClaimsByPolicy(Long policyId) {
+    public PageResponse<ClaimResponse> getClaimsByPolicy(Long policyId, Pageable pageable) {
         if (!policyRepository.existsById(policyId)) {
             throw new ResourceNotFoundException("Policy with ID " + policyId + " does not exist.");
         }
-
-        return claimRepository.findByPolicyIdOrderBySubmittedAtDesc(policyId)
-                .stream()
-                .map(ClaimResponse::fromEntity)
-                .toList();
+        return PageResponse.from(
+                claimRepository.findByPolicyIdOrderBySubmittedAtDesc(policyId, pageable)
+                        .map(ClaimResponse::fromEntity));
     }
 
     public ClaimResponse reviewClaim(Long claimId) {

@@ -1,4 +1,4 @@
-# InsureFlow – Business Rules, Design and API Plan
+# InsureFlow: Business Rules, Design and API Plan
 
 Illustrative rules for a learning/portfolio project. Not real insurance advice.
 
@@ -18,8 +18,28 @@ HTTP codes used everywhere:
 Error response shape (all errors):
 
 ```json
-{ "timestamp": "2026-10-24T10:15:00", "status": 422, "error": "Unprocessable Entity",
-  "message": "Policy is not ACTIVE", "path": "/api/policies/5/claims" }
+{
+  "timestamp": "2026-10-24T10:15:00",
+  "status": 422,
+  "error": "Unprocessable Entity",
+  "message": "Cannot change claim from APPROVED to REJECTED",
+  "path": "/api/claims/5/reject"
+}
+```
+
+Validation errors (400) also carry a `fieldErrors` list:
+
+```json
+{
+  "timestamp": "2026-10-24T10:15:00",
+  "status": 400,
+  "error": "Bad Request",
+  "message": "Validation failed",
+  "path": "/api/customers",
+  "fieldErrors": [
+    { "field": "phoneNumber", "message": "Phone number must be 11 digits starting with 0" }
+  ]
+}
 ```
 
 A failed operation saves nothing.
@@ -30,12 +50,15 @@ A failed operation saves nothing.
 
 | ID | Rule | Outcome |
 |---|---|---|
-| C-1 | `fullName` and `email` are required | 400 |
+| C-1 | `firstName`, `lastName`, `email`, `phoneNumber` and `dateOfBirth` are required | 400 |
 | C-2 | `email` must have a valid format | 400 |
-| C-3 | `email` must be unique, compared case-insensitively | 409 |
-| C-4 | Requesting a customer ID that doesn't exist | 404 |
+| C-3 | `phoneNumber` must be 11 digits starting with 0 | 400 |
+| C-4 | `email` must be unique, compared case-insensitively | 409 |
+| C-5 | `phoneNumber` must be unique | 409 |
+| C-6 | A customer must be at least 18 years old | 422 |
+| C-7 | Requesting a customer ID that doesn't exist | 404 |
 
---- 
+---
 
 ## 2. Policy rules
 
@@ -65,6 +88,8 @@ Statuses: PENDING, ACTIVE, EXPIRED, CANCELLED.
 
 **Terminal states:** EXPIRED and CANCELLED.
 
+The EXPIRED status is set only by the scheduled job (P-8). There is no endpoint for it.
+
 ---
 
 ## 3. Claim rules
@@ -84,7 +109,9 @@ Statuses: SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED.
 | CL-9 | APPROVED means a decision was recorded. It does not mean money was paid. No payment logic exists in v1. | n/a |
 | CL-10 | Claim status is changed only through action endpoints, never by a client-supplied `status` field | n/a |
 
-Not in v1 (future enhancements): coverage limits, approved amount, deductibles, documents, payments, appeals, authentication and roles (Spring Security phase).
+Checks on submitting a claim run in this order: policy exists (CL-1), policy is ACTIVE (CL-5), then the incident date (CL-4).
+
+A policy stays ACTIVE after a claim, and a policy can have several claims.
 
 ### Claim transition table
 
@@ -97,6 +124,10 @@ Not in v1 (future enhancements): coverage limits, approved amount, deductibles, 
 
 **Terminal states:** APPROVED and REJECTED.
 
+### Not in v1 (future enhancements)
+
+Coverage limits, approved amount, deductibles, documents, payments, appeals, duplicate-claim detection, per-policy claim limits, policy status changes caused by claims, authentication and roles (Spring Security phase).
+
 ---
 
 ## 4. Entities and relationships
@@ -106,12 +137,15 @@ Not in v1 (future enhancements): coverage limits, approved amount, deductibles, 
 | Field | Java type | Required | Unique | Notes |
 |---|---|---|---|---|
 | id | Long | yes | yes | PK, auto-generated |
-| fullName | String | yes | no | |
-| email | String | yes | yes | valid format |
-| phoneNumber | String | no | no | String: leading zeros, `+234` |
+| firstName | String | yes | no | |
+| lastName | String | yes | no | |
+| email | String | yes | yes | valid format, stored lower-case |
+| phoneNumber | String | yes | yes | String: leading zeros. 11 digits starting with 0 |
+| dateOfBirth | LocalDate | yes | no | customer must be at least 18 |
 | createdAt | LocalDateTime | yes | no | set by the system |
+| updatedAt | LocalDateTime | yes | no | set by the system |
 
-### InsurancePolicy
+### Policy
 
 | Field | Java type | Required | Unique | Notes |
 |---|---|---|---|---|
@@ -125,34 +159,37 @@ Not in v1 (future enhancements): coverage limits, approved amount, deductibles, 
 | status | enum | yes | no | PENDING, ACTIVE, EXPIRED, CANCELLED |
 | createdAt | LocalDateTime | yes | no | |
 
-### InsuranceClaim
+### Claim
 
 | Field | Java type | Required | Unique | Notes |
 |---|---|---|---|---|
 | id | Long | yes | yes | PK |
-| policy | InsurancePolicy | yes | no | FK `policy_id` |
+| policy | Policy | yes | no | FK `policy_id` |
 | claimAmount | BigDecimal | yes | no | greater than 0 |
 | incidentDate | LocalDate | yes | no | within policy period |
 | description | String | yes | no | |
 | status | enum | yes | no | SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED |
 | rejectionReason | String | only if REJECTED | no | |
-| submittedAt | LocalDateTime | yes | no | |
+| submittedAt | LocalDateTime | yes | no | set by the system, never updated |
 | decidedAt | LocalDateTime | only if decided | no | set on approve/reject |
 
 ### ER diagram
 
 ```mermaid
 erDiagram
-    CUSTOMER ||--o{ INSURANCE_POLICY : owns
-    INSURANCE_POLICY ||--o{ INSURANCE_CLAIM : receives
+    CUSTOMER ||--o{ POLICY : owns
+    POLICY ||--o{ CLAIM : receives
     CUSTOMER {
         Long id PK
-        String fullName
+        String firstName
+        String lastName
         String email UK
-        String phoneNumber
+        String phoneNumber UK
+        LocalDate dateOfBirth
         LocalDateTime createdAt
+        LocalDateTime updatedAt
     }
-    INSURANCE_POLICY {
+    POLICY {
         Long id PK
         String policyNumber UK
         Long customer_id FK
@@ -163,7 +200,7 @@ erDiagram
         String status
         LocalDateTime createdAt
     }
-    INSURANCE_CLAIM {
+    CLAIM {
         Long id PK
         Long policy_id FK
         BigDecimal claimAmount
@@ -182,7 +219,7 @@ erDiagram
 
 ```mermaid
 flowchart LR
-    Client[Client / Postman] --> Controller
+    Client[Client / Swagger UI / Postman] --> Controller
     subgraph App[Spring Boot application: com.joshua.insureflow]
         Controller[Controller layer<br/>HTTP, DTOs, validation]
         Service[Service layer<br/>business rules, transitions]
@@ -206,6 +243,8 @@ flowchart LR
 
 Entities are never returned directly. Controllers use request/response DTOs.
 
+Status changes follow one pattern: the transition rule lives in the status enum (`canTransitionTo`), and the service loads the entity, checks the rule, runs the change, and relies on JPA dirty checking to save it.
+
 ---
 
 ## 6. API endpoint plan
@@ -216,17 +255,18 @@ Base path: `/api`
 
 | Method | Path | Purpose | Success | Failures |
 |---|---|---|---|---|
-| POST | /customers | Register a customer | 201 | 400, 409 |
+| POST | /customers | Register a customer | 201 | 400, 409, 422 |
 | GET | /customers/{id} | Get one customer | 200 | 404 |
-| GET | /customers | List customers | 200 | |
+| GET | /customers | List customers (paged) | 200 | 400 |
 
 ### Policies
 
 | Method | Path | Purpose | Success | Failures |
 |---|---|---|---|---|
-| POST | /policies | Create a policy (starts PENDING) | 201 | 400, 404 |
+| POST | /policies | Create a policy (starts PENDING) | 201 | 400, 404, 422 |
+| GET | /policies | List all policies (paged) | 200 | 400 |
 | GET | /policies/{id} | Get one policy | 200 | 404 |
-| GET | /customers/{id}/policies | List a customer's policies | 200 | 404 |
+| GET | /customers/{id}/policies | List a customer's policies (paged) | 200 | 400, 404 |
 | POST | /policies/{id}/activate | PENDING to ACTIVE | 200 | 404, 422 |
 | POST | /policies/{id}/cancel | PENDING or ACTIVE to CANCELLED | 200 | 404, 422 |
 
@@ -236,51 +276,77 @@ Base path: `/api`
 |---|---|---|---|---|
 | POST | /policies/{policyId}/claims | Submit a claim (starts SUBMITTED) | 201 | 400, 404, 422 |
 | GET | /claims/{id} | Get one claim | 200 | 404 |
-| GET | /policies/{id}/claims | List a policy's claims | 200 | 404 |
+| GET | /policies/{id}/claims | List a policy's claims (paged) | 200 | 400, 404 |
 | POST | /claims/{id}/review | SUBMITTED to UNDER_REVIEW | 200 | 404, 422 |
 | POST | /claims/{id}/approve | UNDER_REVIEW to APPROVED | 200 | 404, 422 |
 | POST | /claims/{id}/reject | UNDER_REVIEW to REJECTED, body: `{ "reason": "..." }` | 200 | 400, 404, 422 |
 
 Status changes are separate action endpoints (CL-10), so a caller can never just send `"status": "APPROVED"`.
 
+### Pagination
+
+All list endpoints accept the same query parameters.
+
+| Parameter | Default | Rule |
+|---|---|---|
+| `page` | 0 | Zero-based. Must be 0 or more |
+| `size` | 20 | Must be 1 to 100 |
+
+Responses use one shape:
+
+```json
+{ "content": [ ], "page": 0, "size": 20, "totalElements": 3, "totalPages": 1 }
+```
+
+| List | Order |
+|---|---|
+| Customers | `id` ascending |
+| Policies (all, and per customer) | newest first (`createdAt`, then `id`, both descending) |
+| Claims per policy | newest first (`submittedAt`, then `id`, both descending) |
+
+Rules:
+- A page past the end returns 200 with an empty `content`.
+- An invalid `page` or `size` returns 400 in the standard error shape.
+- The sort has a unique tiebreaker (`id`), so rows never repeat or go missing between pages.
+- A list for a parent that doesn't exist (a customer's policies, a policy's claims) returns 404. A parent with no children returns 200 with an empty `content`.
+
 ---
 
 ## 7. Acceptance criteria
 
-Each line becomes a test (Postman first, automated tests later).
+Each line became a test: Postman collections for the running API (`docs/postman/`) and JUnit tests for service rules. A ticked box means it was tested and passed. An unticked box means it has not been proven yet.
 
 **Customers**
-- [ ] Valid customer returns 201 with an `id`.
-- [ ] Missing `fullName` or `email` returns 400.
-- [ ] `adaexample.com` returns 400.
-- [ ] Same email twice, including different letter case, returns 409.
-- [ ] Unknown customer ID returns 404.
+- [x] Valid customer returns 201 with an `id`.
+- [x] Missing required fields return 400.
+- [x] An invalid email returns 400.
+- [x] Same email twice, including different letter case, returns 409.
+- [x] Unknown customer ID returns 404.
 
 **Policies**
-- [ ] Valid policy returns 201, status PENDING, and a generated policy number like `MOT-2026-001`.
-- [ ] Unknown `customerId` returns 404 and nothing is saved.
-- [ ] `expiryDate` on or before `startDate` returns 400.
-- [ ] Premium 0 or negative returns 400.
-- [ ] PENDING to ACTIVE succeeds. ACTIVE to PENDING is impossible (no endpoint, and the service rejects it).
-- [ ] Activating an EXPIRED or CANCELLED policy returns 422.
-- [ ] Cancelling a CANCELLED policy returns 422.
-- [ ] The expiry job sets only ACTIVE policies past their expiry date to EXPIRED.
+- [x] Valid policy returns 201, status PENDING, and a generated policy number like `MOT-2026-001`.
+- [x] Unknown `customerId` returns 404 and nothing is saved.
+- [x] `expiryDate` on or before `startDate` returns 400.
+- [x] Premium 0 or negative returns 400.
+- [x] PENDING to ACTIVE succeeds. ACTIVE to PENDING is impossible (no endpoint, and the service rejects it).
+- [x] Activating an EXPIRED or CANCELLED policy returns 422.
+- [x] Cancelling a CANCELLED policy returns 422.
+- [x] The expiry job sets only ACTIVE policies past their expiry date to EXPIRED.
 
 **Claims**
-- [ ] Valid claim on an ACTIVE policy returns 201, status SUBMITTED.
-- [ ] Policy ID 99999 returns 404 and nothing is saved.
-- [ ] Policy in PENDING, EXPIRED or CANCELLED returns 422.
-- [ ] Claim amount 0 or negative returns 400.
-- [ ] Incident date before start, after expiry, or in the future returns 422.
+- [x] Valid claim on an ACTIVE policy returns 201, status SUBMITTED.
+- [x] Policy ID 99999 returns 404 and nothing is saved.
+- [x] Policy in PENDING, EXPIRED or CANCELLED returns 422.
+- [x] Claim amount 0 or negative returns 400.
+- [x] Incident date before start, after expiry, or in the future returns 422.
 - [ ] Policy still ACTIVE but already past `expiryDate` returns 422 (job-down case).
-- [ ] SUBMITTED to APPROVED directly returns 422.
-- [ ] Reject without a reason returns 400. Reject with a reason stores it.
-- [ ] Changing an APPROVED or REJECTED claim returns 422.
+- [x] SUBMITTED to APPROVED directly returns 422.
+- [x] Reject without a reason returns 400. Reject with a reason stores it.
+- [x] Changing an APPROVED or REJECTED claim returns 422.
 
----
-
-## 8. Phase 2 done when
-
-- [ ] This file is committed to `docs/business-rules.md`.
-- [ ] ER diagram and architecture diagram render on GitHub.
-- [ ] Every rule has an ID, an outcome and a matching acceptance criterion.
+**Pagination**
+- [x] Customer and policy lists return `content`, `page`, `size`, `totalElements` and `totalPages`.
+- [x] A page past the end returns 200 with an empty `content`.
+- [x] `size=0`, `size=101` and `page=-1` return 400 on customer and policy lists.
+- [x] A customer with no policies returns 200 with an empty `content`. A missing customer returns 404.
+- [ ] The claims list for a policy rejects `size=0`, `size=101` and `page=-1` with 400.

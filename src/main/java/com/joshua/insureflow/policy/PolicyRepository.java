@@ -1,6 +1,8 @@
 package com.joshua.insureflow.policy;
 
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -13,7 +15,7 @@ public interface PolicyRepository extends JpaRepository<Policy,Long>{
 
 
 
-    List<Policy> findByCustomerId(long id);
+    Page<Policy> findByCustomerId(long id, Pageable pageable);
 
     List<Policy> findByStatusAndExpiryDateBefore(PolicyStatus status, LocalDate date);
     long countByPolicyNumberStartingWith(String prefix);
