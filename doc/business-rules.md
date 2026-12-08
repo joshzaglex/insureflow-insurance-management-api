@@ -72,7 +72,7 @@ Statuses: PENDING, ACTIVE, EXPIRED, CANCELLED.
 | P-4 | `premium` must be greater than zero | 400 |
 | P-5 | A new policy always starts as PENDING | n/a |
 | P-6 | Status changes must follow the transition table below | 422 |
-| P-7 | Only ACTIVE policies can receive claims | 422 |
+| P-7 | Only ACTIVE and EXPIRED policies can receive claims. An EXPIRED policy was once active, so whether an incident was covered is decided by the dates (CL-4), not by today's status. PENDING (never had cover) and CANCELLED (cover ended deliberately) are rejected. | 422 |
 | P-8 | A scheduled job runs daily at 00:05 and sets every ACTIVE policy whose `expiryDate` is before today to EXPIRED. It touches no other status. | n/a |
 | P-9 | Because the job can be late or down, claim eligibility also checks dates (see CL-4). Status alone is never trusted. | 422 |
 | P-10 | A customer cannot hold two policies of the same type whose periods overlap, when the existing one is PENDING or ACTIVE. | 422 |
@@ -102,7 +102,7 @@ Statuses: SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED.
 | CL-2 | `claimAmount` must be greater than zero | 400 |
 | CL-3 | `description` is required | 400 |
 | CL-4 | `incidentDate` must fall between the policy's `startDate` and `expiryDate` (inclusive) and must not be in the future | 422 |
-| CL-5 | The policy must be ACTIVE (see P-7) | 422 |
+| CL-5 | The policy must be ACTIVE or EXPIRED. PENDING and CANCELLED policies cannot receive claims (see P-7). | 422 |
 | CL-6 | A new claim always starts as SUBMITTED | n/a |
 | CL-7 | Status changes must follow the claim transition table | 422 |
 | CL-8 | Rejecting a claim requires a non-blank reason | 400 |
@@ -350,3 +350,6 @@ Each line became a test: Postman collections for the running API (`docs/postman/
 - [x] `size=0`, `size=101` and `page=-1` return 400 on customer and policy lists.
 - [x] A customer with no policies returns 200 with an empty `content`. A missing customer returns 404.
 - [ ] The claims list for a policy rejects `size=0`, `size=101` and `page=-1` with 400.
+
+
+

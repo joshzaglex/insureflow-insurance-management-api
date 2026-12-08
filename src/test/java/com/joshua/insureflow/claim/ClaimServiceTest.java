@@ -51,6 +51,13 @@ class ClaimServiceTest {
     private CreateClaimRequest validRequest() {
         return new CreateClaimRequest(new BigDecimal("1000.00"), "Test incident", LocalDate.now());
     }
+    private Policy policyWithStatus(PolicyStatus status, LocalDate start, LocalDate expiry) {
+        Policy policy = Mockito.mock(Policy.class);
+        when(policy.getStatus()).thenReturn(status);
+        lenient().when(policy.getStartDate()).thenReturn(start);
+        lenient().when(policy.getExpiryDate()).thenReturn(expiry);
+        return policy;
+    }
 
     @Test
     void submitClaim_whenPolicyNotFound_throwsAndSavesNothing() {
@@ -276,5 +283,49 @@ class ClaimServiceTest {
 
         assertEquals(from, claim.getStatus());
         assertEquals(reasonBefore, claim.getRejectionReason());
+    }
+
+    @Test
+    void submitClaim_whenPolicyExpiredAndIncidentWithinCover_savesClaim() {
+        LocalDate today = LocalDate.now(LAGOS);
+        LocalDate incident = today.minusDays(30);
+        Policy policy = policyWithStatus(PolicyStatus.EXPIRED, today.minusDays(60), today.minusDays(10));
+        when(policyRepository.findById(1L)).thenReturn(Optional.of(policy));
+        when(claimRepository.save(any(Claim.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        claimService.submitClaim(1L,
+                new CreateClaimRequest(new BigDecimal("1000.00"), "During cover", incident));
+
+        ArgumentCaptor<Claim> captor = ArgumentCaptor.forClass(Claim.class);
+        verify(claimRepository).save(captor.capture());
+        assertEquals(ClaimStatus.SUBMITTED, captor.getValue().getStatus());
+        assertEquals(incident, captor.getValue().getIncidentDate());
+    }
+
+    @Test
+    void submitClaim_whenPolicyExpiredAndIncidentAfterExpiry_throwsAndSavesNothing() {
+        LocalDate today = LocalDate.now(LAGOS);
+        Policy policy = policyWithStatus(PolicyStatus.EXPIRED, today.minusDays(60), today.minusDays(10));
+        when(policyRepository.findById(1L)).thenReturn(Optional.of(policy));
+        CreateClaimRequest request =
+                new CreateClaimRequest(new BigDecimal("1000.00"), "After cover", today.minusDays(5));
+
+        assertThrows(BusinessRuleException.class, () -> claimService.submitClaim(1L, request));
+
+        verify(claimRepository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PolicyStatus.class, names = {"PENDING", "CANCELLED"})
+    void submitClaim_whenPolicyCannotReceiveClaims_throwsAndSavesNothing(PolicyStatus status) {
+        LocalDate today = LocalDate.now(LAGOS);
+        Policy policy = policyWithStatus(status, today.minusDays(30), today.plusDays(30));
+        when(policyRepository.findById(1L)).thenReturn(Optional.of(policy));
+        CreateClaimRequest request =
+                new CreateClaimRequest(new BigDecimal("1000.00"), "Test", today.minusDays(5));
+
+        assertThrows(BusinessRuleException.class, () -> claimService.submitClaim(1L, request));
+
+        verify(claimRepository, never()).save(any());
     }
 }

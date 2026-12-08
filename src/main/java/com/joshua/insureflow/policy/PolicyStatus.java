@@ -22,5 +22,10 @@ public enum PolicyStatus {
             case EXPIRED, CANCELLED -> false;
         };
     }
-
+    public boolean canReceiveClaims() {
+        return switch (this) {
+            case ACTIVE, EXPIRED -> true;
+            case PENDING, CANCELLED -> false;
+        };
+    }
 }

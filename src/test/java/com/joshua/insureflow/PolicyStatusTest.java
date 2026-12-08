@@ -2,6 +2,11 @@ package com.joshua.insureflow;
 
 import com.joshua.insureflow.policy.PolicyStatus;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,9 +47,15 @@ class PolicyStatusTest {
             assertFalse(PolicyStatus.CANCELLED.canTransitionTo(target));
         }
     }
+    @ParameterizedTest
+    @CsvSource({"PENDING,false", "ACTIVE,true", "EXPIRED,true", "CANCELLED,false"})
+    void canReceiveClaims_matchesRule(PolicyStatus status, boolean expected) {
+        assertEquals(expected, status.canReceiveClaims());
+    }
 
     @Test
     void nullTargetIsRejected() {
         assertFalse(PolicyStatus.PENDING.canTransitionTo(null));
     }
 }
+

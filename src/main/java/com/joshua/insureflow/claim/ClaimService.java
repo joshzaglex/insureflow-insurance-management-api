@@ -54,8 +54,9 @@ public class ClaimService {
     private void validateClaimEligibility(Policy policy, LocalDate incidentDate) {
 
 
-        if (policy.getStatus() != (PolicyStatus.ACTIVE) ) {
-            throw new BusinessRuleException("policy not active");
+        if (!policy.getStatus().canReceiveClaims()) {
+            throw new BusinessRuleException(
+                    "Policy status " + policy.getStatus() + " cannot receive claims");
         }
 
         if (incidentDate.isBefore(policy.getStartDate())) {
@@ -123,6 +124,8 @@ public class ClaimService {
 
         return ClaimResponse.fromEntity(claim);
     }
+
+
 
 
 }
